@@ -50,3 +50,9 @@ app:
       files: file-stat.FILE_STAT.FILES
       file-hist: file-stat.FILE_STAT.FILE_HIST
       folder: file-stat.FILE_STAT.FOLDER
+  connect:
+    enabled: true
+    url: ${APP_CONNECT_URL:http://localhost:8083}
+    connector-config-path: connectors/oracle-connector.json
+    ready-timeout: 120s
+    poll-interval: 3s

@@ -88,6 +88,18 @@
 
 ## 로컬 실행 및 CDC Consumer 테스트
 
+신규 개발자는 아래 두 단계만으로 전체 환경(Oracle ARCHIVELOG + Kafka + Debezium 커넥터)을 구성할 수 있습니다.
+
+```bash
+docker compose up -d
+./gradlew bootRun --args='--spring.profiles.active=local'
+```
+
+- `docker compose up -d` 시점에 Oracle 컨테이너가 기동되면서 `/container-entrypoint-startdb.d`에 마운트된 스크립트(`docker/oracle/startup/01_enable_archivelog.sh`)가 자동으로 `ARCHIVELOG` 모드를 켭니다. 이미 켜져 있으면 건너뜁니다.
+- Spring Boot가 기동되면 `DebeziumConnectorInitializer`가 Kafka Connect REST(8083)가 준비될 때까지 대기한 뒤, `src/main/resources/connectors/oracle-connector.json` 정의로 Debezium 커넥터를 자동 등록합니다. `PUT`으로 등록하므로 여러 번 실행해도 중복 에러 없이 멱등하게 동작합니다.
+
+커넥터 자동 등록을 끄고 싶다면 `app.connect.enabled=false`로 설정하면 됩니다.
+
 ## 로컬 접속 정보
 
 | 항목 | 값 |
@@ -143,19 +155,18 @@ docker compose up -d --build oracle kafka kafka-connect
 docker compose ps
 ```
 
-Oracle 컨테이너가 `healthy` 상태가 되면 `ARCHIVELOG` 전환 후 Spring Boot를 실행합니다.
+Oracle 컨테이너가 `healthy` 상태가 되면 Spring Boot를 실행합니다. `ARCHIVELOG` 전환은 Oracle 컨테이너 기동 시 자동으로 처리되고, Debezium 커넥터는 Spring Boot 기동 시 자동으로 등록됩니다.
 
 ```bash
-bash docker/oracle/scripts/enable-archivelog.sh
-bash gradlew bootRun --args='--spring.profiles.active=local'
+./gradlew bootRun --args='--spring.profiles.active=local'
 ```
 
-Spring Boot가 뜬 뒤 새 터미널에서 Connector를 다시 등록합니다.
-
-```bash
-curl -i -X POST \
-  -H "Accept:application/json" \
-  -H "Content-Type:application/json" \
-  http://localhost:8083/connectors \
-  -d @docker/debezium/oracle-connector.json
-```
+> 참고: 커넥터를 수동으로 등록/확인하고 싶다면 Kafka Connect REST를 직접 호출할 수 있습니다. 아래 JSON은 `name`/`config` 래핑 형태이므로 `POST /connectors`로 전달합니다.
+>
+> ```bash
+> curl -i -X POST \
+>   -H "Accept:application/json" \
+>   -H "Content-Type:application/json" \
+>   http://localhost:8083/connectors \
+>   -d @src/main/resources/connectors/oracle-connector.json
+> ```

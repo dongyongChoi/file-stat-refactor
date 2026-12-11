@@ -15,6 +15,7 @@
     "table.include.list": "FILE_STAT.FILES,FILE_STAT.FILE_HIST,FILE_STAT.FOLDER",
     "include.schema.changes": "false",
     "snapshot.mode": "initial",
+    "decimal.handling.mode": "string",
     "schema.history.internal.kafka.bootstrap.servers": "kafka:19092",
     "schema.history.internal.kafka.topic": "file-stat.schema-history",
     "key.converter": "org.apache.kafka.connect.json.JsonConverter",

@@ -31,7 +31,9 @@ spring:
   jpa:
     open-in-view: false
     hibernate:
-      ddl-auto: create
+      # create 는 기동마다 테이블을 DROP 해 Debezium 이 DROP DDL(recyclebin BIN$ 이름) 파싱에 실패하고,
+      # 여러 날에 걸쳐 쌓여야 하는 delta/기준 통계도 지워진다. 그래서 update 를 쓴다.
+      ddl-auto: update
     properties:
       hibernate:
         dialect: org.hibernate.dialect.OracleDialect

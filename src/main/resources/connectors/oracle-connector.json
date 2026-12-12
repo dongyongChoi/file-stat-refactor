@@ -14,6 +14,7 @@
     "schema.include.list": "FILE_STAT",
     "table.include.list": "FILE_STAT.FILES,FILE_STAT.FILE_HIST,FILE_STAT.FOLDER",
     "include.schema.changes": "false",
+    "schema.history.internal.skip.unparseable.ddl": "true",
     "snapshot.mode": "initial",
     "decimal.handling.mode": "string",
     "schema.history.internal.kafka.bootstrap.servers": "kafka:19092",

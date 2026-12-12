@@ -5,31 +5,27 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
- * 사용자별 파일 통계 스냅샷.
+ * 사용자별 기준 통계. 새벽 배치만 갱신한다.
  *
- * <p>CDC 이벤트의 변경분(delta)을 누적하지 않고, 이벤트를 받을 때마다 원장(FILES, FILE_HIST)에서
- * 해당 사용자의 통계를 다시 집계해 덮어쓴다. 같은 이벤트가 중복으로 오거나 토픽 간 순서가 뒤바뀌어도
- * 결과가 항상 "현재 원장 상태"와 같아지므로 멱등하다.</p>
+ * <p>{@code merged_until} 은 "이 날짜까지의 delta 가 반영되어 있다"는 표시다.
+ * 실시간 조회는 기준 통계에 {@code delta_date > merged_until} 인 delta 를 더한다.
+ * 배치가 늦거나 실패해도 조회 값이 틀어지지 않고, 배치를 다시 돌려도 이미 반영된 delta 는 다시 더하지 않는다.</p>
  *
- * <p>{@code user_id} 유니크 제약으로 사용자당 한 행만 존재하도록 보장한다.</p>
+ * <p>실제 갱신은 {@code UserFileStatRepository#mergeDeltasUntil} 의 Oracle MERGE 한 문장으로 수행하며,
+ * 이 엔티티는 테이블 정의 역할을 한다.</p>
  */
 @Entity
-@Table(
-        name = "user_file_stat",
-        uniqueConstraints = @UniqueConstraint(name = "uk_user_file_stat_user_id", columnNames = "user_id")
-)
+@Table(name = "user_file_stat")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class UserFileStat {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.SEQUENCE)
-    private Long id;
-
-    @Column(name = "user_id", nullable = false)
+    @Column(name = "user_id")
     private Long userId;
 
     @Column(name = "active_file_count", nullable = false)
@@ -44,21 +40,9 @@ public class UserFileStat {
     @Column(name = "trashed_file_size", nullable = false)
     private long trashedFileSize;
 
-    @Column(name = "refreshed_at", nullable = false)
-    private LocalDateTime refreshedAt;
+    @Column(name = "merged_until", nullable = false)
+    private LocalDate mergedUntil;
 
-    public static UserFileStat empty(Long userId) {
-        UserFileStat stat = new UserFileStat();
-        stat.userId = userId;
-        stat.refreshedAt = LocalDateTime.now();
-        return stat;
-    }
-
-    public void refresh(FileStatSummary summary, LocalDateTime refreshedAt) {
-        this.activeFileCount = summary.activeFileCount();
-        this.activeFileSize = summary.activeFileSize();
-        this.trashedFileCount = summary.trashedFileCount();
-        this.trashedFileSize = summary.trashedFileSize();
-        this.refreshedAt = refreshedAt;
-    }
+    @Column(name = "merged_at", nullable = false)
+    private LocalDateTime mergedAt;
 }

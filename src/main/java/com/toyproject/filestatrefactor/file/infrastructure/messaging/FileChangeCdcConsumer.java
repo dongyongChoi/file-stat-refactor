@@ -1,20 +1,24 @@
 package com.toyproject.filestatrefactor.file.infrastructure.messaging;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.toyproject.filestatrefactor.stat.application.UserFileStatService;
+import com.toyproject.filestatrefactor.stat.application.FileStatDeltaService;
+import com.toyproject.filestatrefactor.stat.domain.UserStatDelta;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
-import java.util.Set;
+import java.util.List;
 
 /**
- * 파일 관련 테이블의 CDC 이벤트를 받아, 영향받은 사용자의 통계를 원장 기준으로 다시 집계한다.
+ * FILES 테이블 CDC 이벤트를 받아 사용자별 통계 delta 를 기록한다. (기존 MyBatis interceptor 역할)
  *
- * <p>ack-mode 가 record 이므로 통계 갱신이 끝난 뒤에 오프셋이 커밋된다. 갱신 중 예외가 나면
- * 기본 에러 핸들러가 같은 레코드를 재시도한다. 재집계 방식이라 재처리되어도 결과는 같다.</p>
+ * <p>통계에 필요한 상태와 소유자는 모두 FILES 에 있고, 크기는 FILE_HIST 조회로 얻으므로
+ * FILE_HIST·FOLDER 토픽은 구독하지 않는다.</p>
+ *
+ * <p>ack-mode 가 record 라 delta 기록이 커밋된 뒤 오프셋이 커밋된다. 그 사이에 죽으면 같은 레코드를
+ * 다시 받지만, {@code topic-partition-offset} 이벤트 키의 유니크 제약으로 delta 는 한 번만 남는다.</p>
  */
 @Slf4j
 @Component
@@ -22,31 +26,29 @@ import java.util.Set;
 public class FileChangeCdcConsumer {
 
     private final ObjectMapper objectMapper;
-    private final FileChangeUserResolver userResolver;
-    private final UserFileStatService userFileStatService;
+    private final FileStatDeltaExtractor deltaExtractor;
+    private final FileStatDeltaService fileStatDeltaService;
 
-    @KafkaListener(topics = {
-            "${app.debezium.topics.files}",
-            "${app.debezium.topics.file-hist}",
-            "${app.debezium.topics.folder}"
-    })
+    @KafkaListener(topics = "${app.debezium.topics.files}")
     public void consume(ConsumerRecord<String, String> record) {
         log.debug("CDC event received. topic={}, partition={}, offset={}, key={}, payload={}",
                 record.topic(), record.partition(), record.offset(), record.key(), record.value());
 
         DebeziumChangeEvent.parse(objectMapper, record.value()).ifPresentOrElse(
-                event -> refreshStats(record, event),
+                event -> recordDeltas(record, event),
                 () -> log.debug("Tombstone skipped. topic={}, offset={}", record.topic(), record.offset())
         );
     }
 
-    private void refreshStats(ConsumerRecord<String, String> record, DebeziumChangeEvent event) {
-        Set<Long> userIds = userResolver.resolve(record.topic(), event);
-        if (userIds.isEmpty()) {
+    private void recordDeltas(ConsumerRecord<String, String> record, DebeziumChangeEvent event) {
+        List<UserStatDelta> deltas = deltaExtractor.extract(event);
+        if (deltas.isEmpty()) {
             return;
         }
-        log.info("CDC event -> stat refresh. topic={}, offset={}, op={}, userIds={}",
-                record.topic(), record.offset(), event.op(), userIds);
-        userIds.forEach(userFileStatService::refresh);
+        fileStatDeltaService.record(eventKey(record), deltas);
+    }
+
+    static String eventKey(ConsumerRecord<?, ?> record) {
+        return record.topic() + "-" + record.partition() + "-" + record.offset();
     }
 }

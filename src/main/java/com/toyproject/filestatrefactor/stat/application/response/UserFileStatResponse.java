@@ -1,34 +1,37 @@
 package com.toyproject.filestatrefactor.stat.application.response;
 
-import com.toyproject.filestatrefactor.stat.domain.UserFileStat;
+import com.toyproject.filestatrefactor.stat.infrastructure.persistence.UserFileStatRepository.RealtimeStat;
 
-import java.time.LocalDateTime;
+import java.time.LocalDate;
 
 /**
- * 대시보드 통계 조회 응답. 아직 한 번도 집계되지 않았다면 {@code generated=false}, 값은 0 이다.
+ * 대시보드 실시간 통계.
+ *
+ * @param mergedUntil       기준 통계에 반영된 마지막 날짜. 한 번도 MERGE 되지 않았으면 null
+ * @param pendingDeltaCount 기준 통계에 아직 반영되지 않아 조회 시 합산한 delta 건수
  */
 public record UserFileStatResponse(
         Long userId,
-        boolean generated,
         long activeFileCount,
         long activeFileSize,
         long trashedFileCount,
         long trashedFileSize,
-        LocalDateTime refreshedAt
+        LocalDate mergedUntil,
+        long pendingDeltaCount
 ) {
-    public static UserFileStatResponse from(UserFileStat stat) {
+    public static UserFileStatResponse of(Long userId, RealtimeStat stat) {
         return new UserFileStatResponse(
-                stat.getUserId(),
-                true,
-                stat.getActiveFileCount(),
-                stat.getActiveFileSize(),
-                stat.getTrashedFileCount(),
-                stat.getTrashedFileSize(),
-                stat.getRefreshedAt()
+                userId,
+                nullToZero(stat.getActiveFileCount()),
+                nullToZero(stat.getActiveFileSize()),
+                nullToZero(stat.getTrashedFileCount()),
+                nullToZero(stat.getTrashedFileSize()),
+                stat.getMergedUntil() == null ? null : LocalDate.parse(stat.getMergedUntil()),
+                nullToZero(stat.getPendingDeltaCount())
         );
     }
 
-    public static UserFileStatResponse notGenerated(Long userId) {
-        return new UserFileStatResponse(userId, false, 0, 0, 0, 0, null);
+    private static long nullToZero(Long value) {
+        return value == null ? 0L : value;
     }
 }

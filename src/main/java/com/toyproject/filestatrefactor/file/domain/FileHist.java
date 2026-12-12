@@ -8,7 +8,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 @Entity
-@Table(name = "file_hist")
+@Table(name = "file_hist", indexes = @Index(name = "ix_file_hist_file_id", columnList = "file_id"))
 @NoArgsConstructor
 @Getter @Setter
 public class FileHist extends BaseTimeEntity {

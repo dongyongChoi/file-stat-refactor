@@ -58,3 +58,7 @@ app:
     connector-config-path: connectors/oracle-connector.json
     ready-timeout: 120s
     poll-interval: 3s
+  stat:
+    # 전날까지의 delta 를 기준 통계에 합치는 새벽 배치 (초 분 시 일 월 요일)
+    merge-cron: "0 0 3 * * *"
+    zone: Asia/Seoul

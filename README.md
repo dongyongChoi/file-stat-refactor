@@ -86,6 +86,35 @@
 - 동시 요청 상황에서도 `1분 10건` 제한이 정확히 지켜지도록 설계합니다.
 - 실패, 롤백, TTL, 재시도, 발송 이력 저장 시점을 함께 고려합니다.
 
+## 대시보드 통계 갱신 구조
+
+기존 MyBatis interceptor 가 하던 "변경 전후 기록"을 CDC 가 대신한다. 통계는 **기준 통계 + 미반영 변경분(delta)** 으로 계산한다.
+
+```
+[FileService] 업로드/휴지통/삭제 ──커밋──▶ Oracle ──CDC──▶ Kafka(FILES 토픽)
+                                                            │
+                                          [FileChangeCdcConsumer] delta 계산 → FILE_STAT_DELTA
+                                                            │
+                      ┌─────────────────────────────────────┴───────────────────┐
+         [새벽 03:00 배치] 전날까지의 delta 를                        [실시간 조회]
+         USER_FILE_STAT 에 MERGE + merged_until 갱신                  기준 통계 + merged_until 이후 delta
+```
+
+| 테이블 | 역할 |
+| --- | --- |
+| `FILE_STAT_DELTA` | 상태 변경 1건의 사용자별 증감값. `(event_key, user_id)` 유니크로 중복 이벤트 방지, `delta_date` 는 **저장 시각** 기준 |
+| `USER_FILE_STAT` | 사용자별 기준 통계. 새벽 배치만 갱신하며 `merged_until` 까지의 delta 가 반영되어 있음 |
+
+- **delta 계산**: `변경 후 기여분 − 변경 전 기여분`. ACTIVE=(1, size, 0, 0), TRASHED=(0, 0, 1, size), DELETED=0. FILES 이벤트만 사용하고 크기는 FILE_HIST 에서 조회한다.
+- **전제**: file_size 는 변하지 않고, FILES 와 FILE_HIST 는 같은 트랜잭션에서 저장되며, 물리 삭제는 없다.
+- **배치**: `merged_until < delta_date <= 전날` 범위만 Oracle MERGE 한 문장으로 반영한다. 재실행해도 중복 반영되지 않고, 오늘 날짜까지의 MERGE 는 거부한다.
+- **조회**: 기준 통계와 delta 를 한 SQL 문장으로 읽어 배치와 겹쳐도 중복/누락이 없다. 배치가 늦거나 실패해도 값은 맞다.
+
+| API | 설명 |
+| --- | --- |
+| `GET /users/{userId}/file-stats` | 실시간 통계 (`mergedUntil`, `pendingDeltaCount` 포함) |
+| `POST /internal/file-stats/merge[?until=yyyy-MM-dd]` | local 프로필 전용. 새벽 배치를 수동 실행 (기본값: 전날까지) |
+
 ## 로컬 실행 및 CDC Consumer 테스트
 
 신규 개발자는 아래 두 단계만으로 전체 환경(Oracle ARCHIVELOG + Kafka + Debezium 커넥터)을 구성할 수 있습니다.

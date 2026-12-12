@@ -44,22 +44,10 @@ public record DebeziumChangeEvent(String op, JsonNode before, JsonNode after) {
         }
     }
 
-    public Optional<Long> beforeLong(String column) {
-        return readLong(before, column);
-    }
-
-    public Optional<Long> afterLong(String column) {
-        return readLong(after, column);
-    }
-
     /**
-     * 변경 후 행이 있으면 그 값을, 없으면(delete) 변경 전 행의 값을 읽는다.
+     * 행({@code before} 또는 {@code after})에서 정수 컬럼을 읽는다. 행이나 값이 없으면 빈 값.
      */
-    public Optional<Long> currentLong(String column) {
-        return afterLong(column).or(() -> beforeLong(column));
-    }
-
-    private static Optional<Long> readLong(JsonNode row, String column) {
+    public static Optional<Long> readLong(JsonNode row, String column) {
         if (row == null) {
             return Optional.empty();
         }
@@ -75,6 +63,20 @@ public record DebeziumChangeEvent(String op, JsonNode before, JsonNode after) {
             return Optional.empty();
         }
         return Optional.of(new BigDecimal(text).longValueExact());
+    }
+
+    /**
+     * 행에서 문자열 컬럼을 읽는다. 행이나 값이 없으면 빈 값.
+     */
+    public static Optional<String> readText(JsonNode row, String column) {
+        if (row == null) {
+            return Optional.empty();
+        }
+        JsonNode node = row.get(column);
+        if (node == null || node.isNull()) {
+            return Optional.empty();
+        }
+        return Optional.of(node.asText());
     }
 
     private static JsonNode nullIfMissing(JsonNode node) {
